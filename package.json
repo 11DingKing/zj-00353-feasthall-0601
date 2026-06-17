@@ -1,0 +1,17 @@
+{
+  "name": "feasthall-banquet-service",
+  "version": "1.0.0",
+  "description": "闽宁镇婚宴宴席编排服务端系统",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "init-db": "node src/scripts/initDB.js",
+    "test": "node src/scripts/testAPI.js"
+  },
+  "dependencies": {
+    "better-sqlite3": "^11.3.0",
+    "cors": "^2.8.5",
+    "express": "^4.19.2"
+  }
+}
