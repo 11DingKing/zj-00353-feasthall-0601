@@ -6,8 +6,7 @@
   "scripts": {
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
-    "init-db": "node src/scripts/initDB.js",
-    "test": "node src/scripts/testAPI.js"
+    "init-db": "node src/scripts/initDB.js"
   },
   "dependencies": {
     "better-sqlite3": "^11.3.0",

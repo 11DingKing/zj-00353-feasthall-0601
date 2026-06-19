@@ -1,6 +1,7 @@
 const express = require("express");
 const router = express.Router({ mergeParams: true });
 const db = require("../db/connection");
+const { recalculateBanquetCost } = require("../services/costCalculator");
 
 router.get("/", (req, res) => {
   const { banquet_id } = req.params;
@@ -94,9 +95,11 @@ router.post("/", (req, res) => {
       "UPDATE banquets SET table_count = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
     ).run(tableCount, banquet_id);
 
+    const costs = recalculateBanquetCost(banquet_id);
+
     res.status(201).json({
       success: true,
-      data: { id: result.lastInsertRowid, table_no },
+      data: { id: result.lastInsertRowid, table_no, costs },
     });
   } catch (err) {
     if (err.message.includes("UNIQUE")) {
@@ -208,7 +211,13 @@ router.delete("/:table_no", (req, res) => {
     "UPDATE banquets SET table_count = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
   ).run(tableCount, banquet_id);
 
-  res.json({ success: true, message: `已删除 ${table_no} 号桌` });
+  const costs = recalculateBanquetCost(banquet_id);
+
+  res.json({
+    success: true,
+    message: `已删除 ${table_no} 号桌`,
+    data: { costs },
+  });
 });
 
 module.exports = router;
