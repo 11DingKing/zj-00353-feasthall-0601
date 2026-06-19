@@ -2,7 +2,7 @@ const express = require("express");
 const cors = require("cors");
 const path = require("path");
 const fs = require("fs");
-const { initDB } = require("./scripts/initDB");
+const { initDB, ensureTables } = require("./scripts/initDB");
 
 const dbPath = path.join(__dirname, "..", "data", "feasthall.db");
 if (!fs.existsSync(dbPath)) {
@@ -19,6 +19,8 @@ const tableCount = db
 if (tableCount === 0) {
   console.log("📦 数据库为空，正在初始化...");
   initDB();
+} else {
+  ensureTables();
 }
 
 const app = express();
@@ -56,6 +58,20 @@ app.get("/", (req, res) => {
         "POST /dishes": "新增菜品",
         "PUT /dishes/:id": "更新菜品",
         "DELETE /dishes/:id": "删除菜品",
+        "GET /dishes/:id/ingredients": "查询菜品食材清单",
+        "POST /dishes/:id/ingredients": "为菜品添加食材",
+        "PUT /dishes/:id/ingredients/:ingredient_id": "更新菜品食材",
+        "DELETE /dishes/:id/ingredients/:ingredient_id": "删除菜品食材",
+      },
+      specifications: {
+        "GET /specifications": "席面规格列表",
+        "GET /specifications/:id": "规格详情（含标准菜单）",
+        "POST /specifications": "新增席面规格",
+        "PUT /specifications/:id": "更新席面规格",
+        "DELETE /specifications/:id": "删除席面规格",
+        "GET /specifications/:id/serving-order":
+          "获取规格上菜顺序（凉菜先上/热菜按序/汤品压轴）",
+        "PUT /specifications/:id/serving-order": "调整规格上菜顺序",
       },
       banquets: {
         "GET /banquets": "宴席列表（支持按状态/规格/月份筛选）",
@@ -66,7 +82,10 @@ app.get("/", (req, res) => {
         "PUT /banquets/:id/table-count": "调整桌数（联动更新费用和备料）",
         "PUT /banquets/:id/status":
           "状态流转（已预订→菜单已定→备料中→已办席结算）",
-        "GET /banquets/:id/materials": "备料用量清单",
+        "GET /banquets/:id/materials": "备料用量清单（含食材成本）",
+        "GET /banquets/:id/procurement":
+          "食材采购清单（按荤菜/蔬菜/干货/酒水分类汇总，桌数联动）",
+        "GET /banquets/:id/serving-flow": "当日上菜流程单（按阶段输出）",
         "POST /banquets/:id/menu/adjust": "调整菜单（替换/新增/删除菜品）",
         "DELETE /banquets/:id": "删除宴席",
       },
@@ -77,7 +96,7 @@ app.get("/", (req, res) => {
         "DELETE /banquets/:banquet_id/tables/:table_no": "删除桌次",
       },
       statistics: {
-        "GET /stats/by-spec": "按席面规格统计",
+        "GET /stats/by-spec": "按席面规格统计（含各规格平均备料成本占比）",
         "GET /stats/by-month": "按月统计（含各规格成本走势）",
         "GET /stats/overview": "全局统计概览",
       },
@@ -86,6 +105,8 @@ app.get("/", (req, res) => {
       specifications: ["九魁", "十全", "十三花"],
       status_flow: ["已预订", "菜单已定", "备料中", "已办席结算"],
       guest_groups: ["男方亲友", "女方亲友", "同事", "其他"],
+      ingredient_categories: ["荤菜", "蔬菜", "干货", "酒水"],
+      serving_principle: "凉菜先上 → 热菜按序 → 汤品压轴 → 主食点心收尾",
     },
   });
 });
