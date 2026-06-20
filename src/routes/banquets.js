@@ -285,28 +285,37 @@ router.put("/:id/table-count", (req, res) => {
 
   try {
     const oldCount = banquet.table_count;
-    const diff = table_count - oldCount;
+    const targetCount = table_count;
+    const diff = targetCount - oldCount;
 
-    db.prepare(
-      `
-      UPDATE banquets
-      SET table_count = ?, updated_at = CURRENT_TIMESTAMP
-      WHERE id = ?
-    `,
-    ).run(table_count, req.params.id);
-
-    const costs = recalculateBanquetCost(req.params.id);
-
-    const tables = db
-      .prepare(
-        "SELECT * FROM tables WHERE banquet_id = ? ORDER BY table_no DESC",
-      )
+    const currentTables = db
+      .prepare("SELECT * FROM tables WHERE banquet_id = ? ORDER BY table_no")
       .all(req.params.id);
-    const lastTableNo = tables.length
-      ? Math.max(...tables.map((t) => t.table_no))
+    const mainTable = currentTables.find((t) => t.is_main);
+    const nonMainTables = currentTables.filter((t) => !t.is_main);
+    const lastTableNo = currentTables.length
+      ? Math.max(...currentTables.map((t) => t.table_no))
       : 0;
 
-    if (diff > 0) {
+    if (diff < 0) {
+      const needRemove = Math.abs(diff);
+      const removableTables = nonMainTables
+        .slice()
+        .sort((a, b) => b.table_no - a.table_no);
+
+      if (removableTables.length < needRemove) {
+        return res.status(400).json({
+          success: false,
+          error: `可删除的非主桌只有 ${removableTables.length} 桌，无法减少 ${needRemove} 桌（主桌不能删除）`,
+        });
+      }
+
+      const tablesToRemove = removableTables.slice(0, needRemove);
+      const removeIds = tablesToRemove.map((t) => t.id).join(",");
+      if (removeIds) {
+        db.prepare(`DELETE FROM tables WHERE id IN (${removeIds})`).run();
+      }
+    } else if (diff > 0) {
       const insertTable = db.prepare(`
         INSERT INTO tables (banquet_id, table_no, is_main, guest_group, seats, guest_count)
         VALUES (?, ?, 0, '其他', 10, 0)
@@ -314,27 +323,53 @@ router.put("/:id/table-count", (req, res) => {
       for (let i = 1; i <= diff; i++) {
         insertTable.run(req.params.id, lastTableNo + i);
       }
-    } else if (diff < 0) {
-      const extraTables = tables
-        .slice(0, Math.abs(diff))
-        .filter((t) => !t.is_main);
-      if (extraTables.length) {
-        const ids = extraTables.map((t) => t.id).join(",");
-        db.prepare(`DELETE FROM tables WHERE id IN (${ids})`).run();
-      }
     }
 
+    const finalTables = db
+      .prepare("SELECT * FROM tables WHERE banquet_id = ? ORDER BY table_no")
+      .all(req.params.id);
+    const actualCount = finalTables.length;
+
+    db.prepare(
+      `
+      UPDATE banquets
+      SET table_count = ?, updated_at = CURRENT_TIMESTAMP
+      WHERE id = ?
+    `,
+    ).run(actualCount, req.params.id);
+
+    const costs = recalculateBanquetCost(req.params.id);
     const materials = calculateMaterials(req.params.id);
+    const procurement = calculateProcurement(req.params.id);
+
+    const tablesSummary = {
+      total: finalTables.length,
+      main_table: finalTables.find((t) => t.is_main) || null,
+      by_group: finalTables.reduce((acc, t) => {
+        const g = t.guest_group || "其他";
+        if (!acc[g]) acc[g] = { count: 0, seats: 0, guests: 0, table_nos: [] };
+        acc[g].count++;
+        acc[g].seats += t.seats;
+        acc[g].guests += t.guest_count || 0;
+        acc[g].table_nos.push(t.table_no);
+        return acc;
+      }, {}),
+      total_seats: finalTables.reduce((s, t) => s + t.seats, 0),
+      total_guests: finalTables.reduce((s, t) => s + (t.guest_count || 0), 0),
+    };
 
     res.json({
       success: true,
-      message: `桌数已从 ${oldCount} 调整为 ${table_count}`,
+      message: `桌数已从 ${oldCount} 调整为 ${actualCount}`,
       data: {
         old_table_count: oldCount,
-        new_table_count: table_count,
-        table_difference: diff,
+        new_table_count: actualCount,
+        table_difference: actualCount - oldCount,
+        tables: finalTables,
+        tables_summary: tablesSummary,
         costs,
         materials_summary: materials.summary,
+        procurement_summary: procurement.procurement_summary,
       },
     });
   } catch (err) {
